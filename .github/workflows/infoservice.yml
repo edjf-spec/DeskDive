@@ -26,13 +26,16 @@ jobs:
 
       - id: build
         continue-on-error: true
-        run: cargo build --release --features infoservice 2>&1 | tee build.txt; echo "build=${PIPESTATUS[0]}" >> resultado.txt
+        run: |
+          cargo build --release --features infoservice 2>&1 | tee build.txt; echo "build=${PIPESTATUS[0]}" >> resultado.txt
 
       - continue-on-error: true
-        run: cargo test --lib control:: 2>&1 | tee testes.txt; echo "testes_nossos=${PIPESTATUS[0]}" >> resultado.txt
+        run: |
+          cargo test --lib control:: 2>&1 | tee testes.txt; echo "testes_nossos=${PIPESTATUS[0]}" >> resultado.txt
 
       - continue-on-error: true
-        run: cargo test 2>&1 | tail -300 > testes-upstream.txt; echo "testes_upstream=${PIPESTATUS[0]}" >> resultado.txt
+        run: |
+          cargo test 2>&1 | tail -300 > testes-upstream.txt; echo "testes_upstream=${PIPESTATUS[0]}" >> resultado.txt
 
       - run: |
           if [ -f target/release/deskdive.exe ]; then
