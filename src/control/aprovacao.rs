@@ -139,6 +139,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use ring::rand;
+    use ring::signature::KeyPair;
 
     #[test]
     fn test_hash_acao() {
@@ -151,7 +152,7 @@ mod tests {
     #[test]
     fn test_verificacao_valida() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -182,7 +183,7 @@ mod tests {
     #[test]
     fn test_assinatura_trocada() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -214,7 +215,7 @@ mod tests {
     #[test]
     fn test_hash_diferente() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -245,7 +246,7 @@ mod tests {
     #[test]
     fn test_pc_diferente() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -276,7 +277,7 @@ mod tests {
     #[test]
     fn test_vencido() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -307,7 +308,7 @@ mod tests {
     #[test]
     fn test_expirado() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn test_nonce_segunda_vez() {
         let rng = rand::SystemRandom::new();
-        let (pkcs8_bytes, _) = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pkcs8_bytes = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let key_pair = signature::Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref()).unwrap();
 
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
