@@ -10,6 +10,8 @@ use tokio::{
 };
 
 pub mod block;
+pub mod aprovacao;
+pub mod uia;
 mod canvas;
 pub mod claim;
 mod gate;

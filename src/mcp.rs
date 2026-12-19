@@ -297,7 +297,7 @@ fn tools() -> Value {
                 "since_observation_id":{"type":"integer","minimum":0,"description":"Pass the latest observation ID from this connection to omit unchanged images."}
             }}},
         {"name":"desktop_act","description":"Submit one action or update with the observed envelope. Guide blocks desktop input. DryRun returns a plan. StepConfirm and destructive actions require local confirmation.","inputSchema":{
-            "type":"object","properties":{"envelope":envelope,"action":action,"update":update},"additionalProperties":false}},
+            "type":"object","properties":{"envelope":envelope,"action":action,"update":update,"approval":{"type":"string","description":"OK assinado do Ed para UMA ação travada (vale 10 min)."}},"additionalProperties":false}},
         {"name":"overlay_annotate","description":"Append shapes on the captured desktop, including in Guide. An empty list clears the canvas. Unavailable during review.","inputSchema":{
             "type":"object","properties":{"envelope":envelope,"base_revision":number,"shapes":{"type":"array","items":shape}},"required":["shapes"],"additionalProperties":false}},
         {"name":"session_status","description":"Read the current session state and revision counters.","inputSchema":empty},
@@ -312,6 +312,7 @@ struct Act {
     envelope: Option<Envelope>,
     action: Option<Action>,
     update: Option<Update>,
+    approval: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -463,6 +464,7 @@ async fn call(
         }
         header
     };
+    let mut hash_travada: Option<String> = None;
     let (header, update) = match name {
         "desktop_observe" => {
             let mut request = capture_params(args)?;
@@ -494,6 +496,22 @@ async fn call(
             return screenshot_encoded(envelope(&status), obs, request, last).await;
         }
         "desktop_act" => {
+            let action_hash = crate::control::aprovacao::hash_acao(&json!({
+                "action": args.get("action"),
+                "update": args.get("update")
+            }));
+            if let Some(approval) = args.get("approval") {
+                if let Err(reason) = crate::control::aprovacao::verificar_e_liberar(
+                    approval.as_str().unwrap_or(""),
+                    &action_hash,
+                ) {
+                    return Ok(tool_result(
+                        json!({"status":"failed","reason":format!("OK recusado: {reason}"),"action_hash":action_hash}),
+                        true,
+                    ));
+                }
+            }
+            hash_travada = Some(action_hash);
             let act: Act = params(args)?;
             let update = match (act.action, act.update) {
                 (Some(action), None) => Update::Ready(action),
@@ -527,10 +545,10 @@ async fn call(
         .submit(Some(GrantOwner::Mcp), header, update)
         .await
         .map_err(host_error)?;
-    submission_result(outcome)
+    submission_result(outcome, hash_travada.as_deref())
 }
 
-fn submission_result(outcome: SubmissionOutcome) -> Result<Value, Value> {
+fn submission_result(outcome: SubmissionOutcome, hash: Option<&str>) -> Result<Value, Value> {
     let data = match outcome {
         SubmissionOutcome::Applied {
             receipt,
@@ -584,10 +602,13 @@ fn submission_result(outcome: SubmissionOutcome) -> Result<Value, Value> {
                     json!({"status":"nack","reason":reason,"current_generation":current_generation,"current_revision":current_revision}),
                     true,
                 )),
-                Rejection::Failed(reason) => Ok(tool_result(
-                    json!({"status":"failed","reason":reason}),
-                    true,
-                )),
+                Rejection::Failed(reason) => {
+                    let mut data = json!({"status":"failed","reason":reason});
+                    if reason.starts_with("TRAVADO") && hash.is_some() {
+                        data["action_hash"] = json!(hash);
+                    }
+                    Ok(tool_result(data, true))
+                }
                 Rejection::Invalid(message) => Err(error(-32602, message)),
             };
         }

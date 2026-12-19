@@ -90,6 +90,39 @@ impl SafetyAdmission {
         if self.repeated {
             return Ok(AdmissionDecision::RepeatBlocked);
         }
+        if crate::control::aprovacao::modo_infoservice() && mode != ExecutionMode::StepConfirm {
+            let mut travado = gate::trava(update);
+            if !travado {
+                if let Update::Ready(Action::Click { target: Target::Point(_), .. } | Action::Drag { .. }) = update {
+                    let frame = work.before().await?;
+                    if let Ok(acao) = work.resolve(update, &frame, frame.bounds).await {
+                        let ponto = match &acao.step {
+                            crate::control::ResolvedStep::Click { target, .. } => Some(target.point),
+                            crate::control::ResolvedStep::Drag { to, .. } => Some(to.point),
+                            _ => None,
+                        };
+                        if let Some((x, y)) = ponto
+                            && let Some(nome) = crate::control::uia::nome_no_ponto(x, y)
+                        {
+                            travado = gate::trava_rotulo(&nome);
+                        }
+                    }
+                } else if let Update::Ready(Action::Key { chord }) = update {
+                    let tecla = chord.join("+").to_ascii_lowercase();
+                    if matches!(tecla.as_str(), "enter" | "return" | "space" | "kp_enter")
+                        && let Some(nome) = crate::control::uia::nome_focado()
+                    {
+                        travado = gate::trava_rotulo(&nome);
+                    }
+                }
+            }
+            if !travado || crate::control::aprovacao::consumir_liberacao() {
+                return Ok(AdmissionDecision::Allow);
+            }
+            return Ok(AdmissionDecision::Block(
+                "TRAVADO: ação destrutiva; só executa com o OK do Ed pelo WhatsApp (envie de novo com \"approval\")".into(),
+            ));
+        }
         let floor = if mode == ExecutionMode::StepConfirm {
             true
         } else if gate::single_backspace(update) {
