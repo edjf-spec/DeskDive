@@ -464,7 +464,6 @@ async fn call(
         }
         header
     };
-    let mut hash_travada: Option<String> = None;
     let (header, update) = match name {
         "desktop_observe" => {
             let mut request = capture_params(args)?;
@@ -496,22 +495,14 @@ async fn call(
             return screenshot_encoded(envelope(&status), obs, request, last).await;
         }
         "desktop_act" => {
-            let action_hash = crate::control::aprovacao::hash_acao(&json!({
-                "action": args.get("action"),
-                "update": args.get("update")
-            }));
             if let Some(approval) = args.get("approval") {
-                if let Err(reason) = crate::control::aprovacao::verificar_e_liberar(
+                if let Err(e) = crate::control::aprovacao::guardar_token_em(
+                    &crate::control::aprovacao::arquivo_token(),
                     approval.as_str().unwrap_or(""),
-                    &action_hash,
                 ) {
-                    return Ok(tool_result(
-                        json!({"status":"failed","reason":format!("OK recusado: {reason}"),"action_hash":action_hash}),
-                        true,
-                    ));
+                    return Ok(tool_result(json!({"status":"failed","reason":format!("OK não gravado: {e}")}), true));
                 }
             }
-            hash_travada = Some(action_hash);
             let act: Act = params(args)?;
             let update = match (act.action, act.update) {
                 (Some(action), None) => Update::Ready(action),
@@ -545,10 +536,10 @@ async fn call(
         .submit(Some(GrantOwner::Mcp), header, update)
         .await
         .map_err(host_error)?;
-    submission_result(outcome, hash_travada.as_deref())
+    submission_result(outcome)
 }
 
-fn submission_result(outcome: SubmissionOutcome, hash: Option<&str>) -> Result<Value, Value> {
+fn submission_result(outcome: SubmissionOutcome) -> Result<Value, Value> {
     let data = match outcome {
         SubmissionOutcome::Applied {
             receipt,
@@ -604,8 +595,10 @@ fn submission_result(outcome: SubmissionOutcome, hash: Option<&str>) -> Result<V
                 )),
                 Rejection::Failed(reason) => {
                     let mut data = json!({"status":"failed","reason":reason});
-                    if reason.starts_with("TRAVADO") && hash.is_some() {
-                        data["action_hash"] = json!(hash);
+                    if reason.starts_with("TRAVADO")
+                        && let Some(h) = reason.split("action_hash=").nth(1)
+                    {
+                        data["action_hash"] = json!(h.trim());
                     }
                     Ok(tool_result(data, true))
                 }

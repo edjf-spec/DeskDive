@@ -134,6 +134,44 @@ pub fn verificar_e_liberar(codigo: &str, hash: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn arquivo_token() -> std::path::PathBuf {
+    match std::env::var_os("LOCALAPPDATA") {
+        Some(d) => std::path::PathBuf::from(d).join("DeskDive").join("aprovacao.token"),
+        None => std::env::temp_dir().join("deskdive-aprovacao.token"),
+    }
+}
+
+pub fn guardar_token_em(caminho: &std::path::Path, texto: &str) -> std::io::Result<()> {
+    if let Some(p) = caminho.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    let tmp = caminho.with_extension("tmp");
+    std::fs::write(&tmp, texto.trim())?;
+    std::fs::rename(&tmp, caminho)
+}
+
+pub fn pegar_token_de(caminho: &std::path::Path) -> Option<String> {
+    let t = std::fs::read_to_string(caminho).ok()?;
+    let _ = std::fs::remove_file(caminho);
+    let t = t.trim().to_string();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t)
+    }
+}
+
+/// Ação travada: só libera com token válido para ESTE hash (lido e apagado do arquivo).
+pub fn liberar_pelo_arquivo(caminho: &std::path::Path, hash: &str) -> Result<(), String> {
+    let assinado = pegar_token_de(caminho).ok_or_else(|| "sem OK".to_string())?;
+    verificar_e_liberar(&assinado, hash)?;
+    if consumir_liberacao() {
+        Ok(())
+    } else {
+        Err("liberação perdida".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -373,5 +411,26 @@ mod tests {
         liberar_proxima();
         assert!(consumir_liberacao());
         assert!(!consumir_liberacao());
+    }
+
+    #[test]
+    fn test_guardar_e_pegar_token() {
+        let caminho = std::env::temp_dir().join(format!("token_test_{}_guardar", std::process::id()));
+        let texto = "token123";
+        guardar_token_em(&caminho, texto).unwrap();
+        assert!(caminho.exists());
+        
+        let lido = pegar_token_de(&caminho);
+        assert_eq!(lido, Some(texto.to_string()));
+        
+        let segundo = pegar_token_de(&caminho);
+        assert_eq!(segundo, None);
+    }
+
+    #[test]
+    fn test_liberar_pelo_arquivo_sem_arquivo() {
+        let caminho = std::env::temp_dir().join(format!("token_test_{}_liberar", std::process::id()));
+        let resultado = liberar_pelo_arquivo(&caminho, "qualquer_hash");
+        assert_eq!(resultado, Err("sem OK".to_string()));
     }
 }

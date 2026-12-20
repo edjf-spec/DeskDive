@@ -116,12 +116,17 @@ impl SafetyAdmission {
                     }
                 }
             }
-            if !travado || crate::control::aprovacao::consumir_liberacao() {
+            if !travado {
                 return Ok(AdmissionDecision::Allow);
             }
-            return Ok(AdmissionDecision::Block(
-                "TRAVADO: ação destrutiva; só executa com o OK do Ed pelo WhatsApp (envie de novo com \"approval\")".into(),
-            ));
+            let hash = crate::control::aprovacao::hash_acao(&serde_json::to_value(update).unwrap_or_default());
+            let motivo = match crate::control::aprovacao::liberar_pelo_arquivo(&crate::control::aprovacao::arquivo_token(), &hash) {
+                Ok(()) => return Ok(AdmissionDecision::Allow),
+                Err(e) => e,
+            };
+            return Ok(AdmissionDecision::Block(format!(
+                "TRAVADO ({motivo}): ação destrutiva; só executa com o OK do Ed pelo WhatsApp (envie de novo com \"approval\") action_hash={hash}"
+            )));
         }
         let floor = if mode == ExecutionMode::StepConfirm {
             true
