@@ -132,9 +132,9 @@ impl Owner {
         self.require_monitor()?;
         // #683 Infoservice: Esc do usuário é freio (só com o OK do Ed); pausa por mouse só retoma após 10 s parado.
         if crate::control::aprovacao::modo_infoservice()
-            && matches!(self.status.state, Terminated | Paused)
+            && (matches!(self.status.state, Terminated | Paused) || crate::control::aprovacao::freio_ligado())
         {
-            if self.freio {
+            if self.freio || crate::control::aprovacao::freio_ligado() {
                 let hash = crate::control::aprovacao::hash_acao(
                     &serde_json::json!({"retomar": "deskdive-infoservice"}),
                 );
@@ -147,6 +147,7 @@ impl Owner {
                     )));
                 }
                 self.freio = false;
+                crate::control::aprovacao::freio_desligar();
             } else if self
                 .ultima_entrada
                 .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(10))

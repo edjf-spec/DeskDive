@@ -116,6 +116,22 @@ pub fn janela_alvo() -> Option<String> {
     JANELA_ALVO.lock().unwrap().clone()
 }
 
+/// #683: freio do usuário (Esc) gravado em disco: sobrevive a reinício do daemon.
+pub fn arquivo_freio() -> std::path::PathBuf {
+    arquivo_token().with_file_name("freio.ligado")
+}
+pub fn freio_ligar() {
+    let c = arquivo_freio();
+    if let Some(d) = c.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(c, b"1");
+}
+pub fn freio_ligado() -> bool {
+    arquivo_freio().exists()
+}
+pub fn freio_desligar() {
+    let _ = std::fs::remove_file(arquivo_freio());
+}
+
 /// #683: auditoria local, uma linha por tecla/texto: data, ação, janela (título | programa), resumo do texto.
 pub fn auditar(acao: &str, janela: &str, resumo: &str) {
     use std::io::Write;

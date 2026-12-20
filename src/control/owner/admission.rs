@@ -91,6 +91,10 @@ impl SafetyAdmission {
             return Ok(AdmissionDecision::RepeatBlocked);
         }
         if crate::control::aprovacao::modo_infoservice() && mode != ExecutionMode::StepConfirm {
+            // #683: freio do usuário (Esc) gravado: nada roda até o OK do Ed.
+            if crate::control::aprovacao::freio_ligado() {
+                return Ok(AdmissionDecision::Block("FREIO do usuário (Esc): só retoma com o OK do Ed pelo WhatsApp (session_resume com approval)".to_string()));
+            }
             // #683: tecla/texto só para a janela da última captura do cliente; auditoria local.
             let texto_ou_tecla = match update {
                 Update::Ready(Action::Text(t)) => Some(("texto", if crate::control::uia::foco_e_senha() { "[campo de senha: oculto]".to_string() } else { let r: String = t.chars().take(40).collect(); format!("{r} ({} caracteres)", t.chars().count()) })),

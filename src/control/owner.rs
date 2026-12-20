@@ -698,7 +698,11 @@ impl Owner {
                 ref key,
                 pressed: true,
             } if key.eq_ignore_ascii_case("Escape") || key.eq_ignore_ascii_case("Esc") => {
-                if crate::control::aprovacao::modo_infoservice() && running { self.freio = true; }
+                if crate::control::aprovacao::modo_infoservice() && running {
+                    self.freio = true;
+                    crate::control::aprovacao::freio_ligar();
+                    crate::control::aprovacao::auditar("FREIO Esc", "", "ação em andamento interrompida pelo Esc; o texto pode ter saído pela metade");
+                }
                 if self
                     .last_escape
                     .as_ref()

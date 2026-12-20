@@ -435,6 +435,16 @@ async fn call(
     }
     match name {
         "session_status" | "session_stop" | "session_resume" => {
+            // #683 Infoservice: session_resume aceita {"approval": "<OK assinado do Ed>"} para soltar o freio do Esc.
+            if name == "session_resume" && crate::control::aprovacao::modo_infoservice() {
+                if let Some(ok) = args.get("approval").and_then(|v| v.as_str()) {
+                    crate::control::aprovacao::guardar_token_em(&crate::control::aprovacao::arquivo_token(), ok)
+                        .map_err(|e| error(-32603, &format!("não gravou o OK: {e}")))?;
+                    endpoint.host.resume().await.map_err(host_error)?;
+                    let status = endpoint.host.status().await.map_err(host_error)?;
+                    return Ok(tool_result(json!(status), false));
+                }
+            }
             if args != json!({}) {
                 return Err(error(-32602, "This tool takes no arguments"));
             }
