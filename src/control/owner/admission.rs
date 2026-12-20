@@ -98,7 +98,7 @@ impl SafetyAdmission {
                 _ => None,
             };
             if let Some((tipo, resumo)) = texto_ou_tecla {
-                let atual = work.desktop.active_window().ok().flatten();
+                let atual = work.desktop.janela_frente().ok().flatten();
                 let nome = atual.as_ref().map(|w| format!("{} | {}", w.title, w.app.as_deref().unwrap_or(""))).unwrap_or_else(|| "(nenhuma)".into());
                 let alvo = crate::control::aprovacao::janela_alvo();
                 if alvo.is_none() || atual.as_ref().map(|w| &w.id) != alvo.as_ref() {
