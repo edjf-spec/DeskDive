@@ -130,6 +130,32 @@ impl Owner {
 
     pub(super) async fn resume(&mut self) -> Result<(), ControlError> {
         self.require_monitor()?;
+        // #683 Infoservice: Esc do usuário é freio (só com o OK do Ed); pausa por mouse só retoma após 10 s parado.
+        if crate::control::aprovacao::modo_infoservice()
+            && matches!(self.status.state, Terminated | Paused)
+        {
+            if self.freio {
+                let hash = crate::control::aprovacao::hash_acao(
+                    &serde_json::json!({"retomar": "deskdive-infoservice"}),
+                );
+                if let Err(e) = crate::control::aprovacao::liberar_pelo_arquivo(
+                    &crate::control::aprovacao::arquivo_token(),
+                    &hash,
+                ) {
+                    return Err(ControlError::InvalidRequest(format!(
+                        "FREIO do usuário (Esc): só retoma com o OK do Ed pelo WhatsApp ({e}) action_hash={hash}"
+                    )));
+                }
+                self.freio = false;
+            } else if self
+                .ultima_entrada
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(10))
+            {
+                return Err(ControlError::InvalidRequest(
+                    "usuário mexeu há menos de 10 s; tente de novo depois".to_string(),
+                ));
+            }
+        }
         if self.status.state == Reviewing {
             return Err(ControlError::Blocked(Reviewing));
         }

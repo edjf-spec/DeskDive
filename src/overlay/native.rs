@@ -501,6 +501,7 @@ struct Hud<S> {
     hidden: usize,
     mapped: bool,
     pending_remap: bool,
+    aviso_ate: Option<Instant>,
     displayed: Option<layout::InteractiveLayout>,
     prior_stops: Vec<PriorStop>,
     confirm_armed_at: Option<Instant>,
@@ -571,6 +572,7 @@ impl<S: Surfaces> Hud<S> {
             hidden: 0,
             mapped: false,
             pending_remap: false,
+            aviso_ate: None,
             displayed: None,
             prior_stops: Vec::new(),
             confirm_armed_at: None,
@@ -886,13 +888,23 @@ impl<S: Surfaces> Hud<S> {
             self.mapped = visible;
             self.pending_remap = false;
         }
-        let agindo = self.mapped
-            && matches!(
-                self.scene.as_ref().map(|s| &s.pill),
-                Some(PillState::Running | PillState::Listening | PillState::Reviewing(_) | PillState::Editing)
-            );
-        self.windows.set_aviso(agindo)?;
+        self.atualizar_aviso(Instant::now())?;
         Ok(())
+    }
+
+    /// #683 Infoservice: aviso no canto aceso da primeira ação até 60 s depois da última.
+    fn atualizar_aviso(&mut self, now: Instant) -> ResultOf<()> {
+        match self.scene.as_ref().map(|s| &s.pill) {
+            Some(PillState::Running | PillState::Listening | PillState::Reviewing(_) | PillState::Editing) => {
+                self.aviso_ate = Some(now + Duration::from_secs(60));
+            }
+            Some(PillState::Terminated) => self.aviso_ate = None,
+            _ => {}
+        }
+        if self.aviso_ate.is_some_and(|t| now >= t) {
+            self.aviso_ate = None;
+        }
+        self.windows.set_aviso(self.aviso_ate.is_some())
     }
 
     fn set_focus(&mut self, editing: bool) -> ResultOf<()> {
@@ -1113,6 +1125,7 @@ impl<S: Surfaces> Hud<S> {
         self.workspace = workspace;
         self.layout = Some(layout);
         self.scene = Some(scene);
+        self.atualizar_aviso(now)?;
         self.next_frame = now + FRAME;
         let upload_canvas = full || self.deferred || self.windows.take_canvas_reset();
         // The retained pixels may already differ from the server's copy.
@@ -1439,6 +1452,7 @@ impl<S: Surfaces> Hud<S> {
     fn poll(&mut self) -> ResultOf<()> {
         let inputs = self.windows.poll()?;
         let retired = self.retire_cues();
+        self.atualizar_aviso(Instant::now())?;
         let Some(scene) = &self.scene else {
             return Ok(());
         };
@@ -1617,6 +1631,7 @@ impl<S: Surfaces> Hud<S> {
             let delay = at.saturating_duration_since(now);
             wait = Some(wait.map_or(delay, |old| old.min(delay)));
         };
+        if let Some(at) = self.aviso_ate { if at > now { until(at); } }
         let Some(scene) = &self.scene else {
             return wait;
         };

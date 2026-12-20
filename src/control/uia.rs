@@ -57,6 +57,22 @@ let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     {
         // Not implemented on non-Windows
     }
-    
+
     None
+}
+
+/// #683: o campo com foco é de senha? (para não gravar o texto na auditoria)
+pub fn foco_e_senha() -> bool {
+    #[cfg(windows)]
+    {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            if let Ok(automation) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) {
+                if let Ok(element) = automation.GetFocusedElement() {
+                    return element.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+                }
+            }
+        }
+    }
+    false
 }

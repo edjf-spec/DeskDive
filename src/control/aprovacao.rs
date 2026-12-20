@@ -105,6 +105,29 @@ pub fn consumir_liberacao() -> bool {
     matches!(v, Some(i) if i > std::time::Instant::now())
 }
 
+/// #683: janela em primeiro plano na última captura do cliente (id do HWND). Tecla/texto só saem para ela.
+static JANELA_ALVO: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn definir_janela_alvo(id: Option<String>) {
+    *JANELA_ALVO.lock().unwrap() = id;
+}
+
+pub fn janela_alvo() -> Option<String> {
+    JANELA_ALVO.lock().unwrap().clone()
+}
+
+/// #683: auditoria local, uma linha por tecla/texto: data, ação, janela (título | programa), resumo do texto.
+pub fn auditar(acao: &str, janela: &str, resumo: &str) {
+    use std::io::Write;
+    if let Some(dir) = arquivo_token().parent() {
+        let _ = std::fs::create_dir_all(dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("auditoria.log")) {
+            let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let _ = writeln!(f, "{agora}\t{acao}\t{janela}\t{resumo}");
+        }
+    }
+}
+
 static USADOS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 pub fn verificar_e_liberar(codigo: &str, hash: &str) -> Result<(), String> {
@@ -411,6 +434,20 @@ mod tests {
         liberar_proxima();
         assert!(consumir_liberacao());
         assert!(!consumir_liberacao());
+    }
+
+    #[test]
+    fn hash_retomar_fixo() {
+        let h = hash_acao(&serde_json::json!({"retomar": "deskdive-infoservice"}));
+        assert_eq!(h, "160d3f5cc09dfd16d5de966bdc6fa2846ea2de649d796576e09362646d7befa6");
+    }
+
+    #[test]
+    fn janela_alvo_definida() {
+        definir_janela_alvo(Some("0x1".into()));
+        assert_eq!(janela_alvo(), Some("0x1".to_string()));
+        definir_janela_alvo(None);
+        assert_eq!(janela_alvo(), None);
     }
 
     #[test]

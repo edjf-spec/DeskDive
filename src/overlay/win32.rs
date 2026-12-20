@@ -600,14 +600,14 @@ impl Surfaces for Windows {
         if self.visible == visible {
             return Ok(());
         }
-        let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+
         let oculto = if visible && !crate::control::aprovacao::modo_infoservice() {
             SW_SHOWNOACTIVATE
         } else {
             SW_HIDE
         };
         unsafe {
-            ShowWindow(self.canvas.hwnd, command);
+            ShowWindow(self.canvas.hwnd, oculto);
             ShowWindow(self.pill.hwnd, oculto);
             if self.panel_visible {
                 ShowWindow(self.panel.hwnd, oculto);
