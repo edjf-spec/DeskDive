@@ -15,6 +15,9 @@ mod macos;
 mod win32;
 
 pub fn platform_tray() -> std::sync::Arc<dyn TrayHost> {
+    if crate::control::aprovacao::modo_infoservice() {
+        return std::sync::Arc::new(NoopTrayHost);
+    }
     #[cfg(all(target_os = "linux", feature = "tray"))]
     {
         return linux::start();

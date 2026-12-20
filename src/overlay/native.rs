@@ -886,6 +886,12 @@ impl<S: Surfaces> Hud<S> {
             self.mapped = visible;
             self.pending_remap = false;
         }
+        let agindo = self.mapped
+            && matches!(
+                self.scene.as_ref().map(|s| &s.pill),
+                Some(PillState::Running | PillState::Listening | PillState::Reviewing(_) | PillState::Editing)
+            );
+        self.windows.set_aviso(agindo)?;
         Ok(())
     }
 
