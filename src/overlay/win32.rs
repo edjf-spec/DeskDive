@@ -436,7 +436,7 @@ impl Windows {
                 let h = CreateWindowExW(
                     WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                     w!("STATIC"), w!("TI Infoservice em atendimento"),
-                    WS_POPUP | WS_BORDER | SS_CENTER as u32,
+                    WS_POPUP | WS_BORDER | 0x0201 /* SS_CENTER | SS_CENTERIMAGE */,
                     area.right - larg - 12, area.bottom - alt - 12, larg, alt,
                     null_mut(), null_mut(), GetModuleHandleW(null()), null());
                 if !h.is_null() {
