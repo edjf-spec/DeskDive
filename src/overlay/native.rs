@@ -895,7 +895,9 @@ impl<S: Surfaces> Hud<S> {
     /// #683 Infoservice: aviso no canto aceso da primeira ação até 60 s depois da última.
     fn atualizar_aviso(&mut self, now: Instant) -> ResultOf<()> {
         match self.scene.as_ref().map(|s| &s.pill) {
-            Some(PillState::Running | PillState::Listening | PillState::Reviewing(_) | PillState::Editing) => {
+            Some(PillState::Running | PillState::Listening | PillState::Reviewing(_) | PillState::Editing)
+                if crate::control::aprovacao::modo_infoservice() =>
+            {
                 self.aviso_ate = Some(now + Duration::from_secs(60));
             }
             Some(PillState::Terminated) => self.aviso_ate = None,
