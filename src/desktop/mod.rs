@@ -156,6 +156,10 @@ pub trait DesktopBackend: Send + Sync {
     fn capture_backend(&self) -> Option<&'static str> {
         None
     }
+    /// #683: janela em primeiro plano agora (Ok(None) quando o backend não sabe).
+    fn janela_frente(&self) -> Result<Option<WindowInfo>, DesktopError> {
+        Ok(None)
+    }
     /// Visible top-level windows available for `focus_window` ranking.
     /// Returns `Ok(None)` when the backend does not support window enumeration.
     fn list_windows(&self) -> BoxFuture<'_, Result<Option<Vec<FocusCandidate>>, DesktopError>> {

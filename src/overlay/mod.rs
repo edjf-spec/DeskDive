@@ -370,6 +370,9 @@ trait Surfaces {
         pill_bounds: Rect,
     ) -> ResultOf<()>;
     fn set_visible(&mut self, visible: bool) -> ResultOf<()>;
+    fn set_aviso(&mut self, _ligado: bool) -> ResultOf<()> {
+        Ok(())
+    }
     fn set_editing(&mut self, editing: bool) -> ResultOf<()>;
     fn poll(&mut self) -> ResultOf<Vec<UiInput>>;
 }

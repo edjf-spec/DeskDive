@@ -167,6 +167,234 @@ pub(super) fn local_command(text: &str) -> bool {
     }
 }
 
+fn trava_shell_simples(word: &str) -> bool {
+    matches!(
+        word,
+        "rm" | "rmdir"
+            | "del"
+            | "erase"
+            | "shred"
+            | "unlink"
+            | "mkfs"
+            | "dd"
+            | "wipefs"
+            | "truncate"
+            | "chmod"
+            | "chown"
+            | "chgrp"
+            | "setfacl"
+            | "remove-item"
+            | "diskpart"
+            | "icacls"
+            | "revoke"
+            | "grant"
+            | "format"
+            | "format-volume"
+            | "clear-disk"
+            | "initialize-disk"
+            | "remove-partition"
+            | "shutdown"
+            | "restart-computer"
+            | "stop-computer"
+            | "bcdedit"
+            | "vssadmin"
+            | "cipher"
+            | "takeown"
+            | "rd"
+            | "remove-localuser"
+            | "remove-aduser"
+            | "remove-computer"
+            | "set-mppreference"
+    )
+}
+
+fn trava_shell(text: &str) -> bool {
+    let lowered = text.to_ascii_lowercase();
+    let words: Vec<&str> = lowered
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .collect();
+    if words.iter().any(|word| trava_shell_simples(word)) {
+        return true;
+    }
+    // Comandos genéricos que só travam em pares destrutivos.
+    if words.contains(&"reg") && lowered.contains("delete") {
+        return true;
+    }
+    if words.contains(&"net") && (lowered.contains("/delete") || lowered.contains(" user ")) {
+        return true;
+    }
+    if words.contains(&"netsh") && lowered.contains("advfirewall") && lowered.contains("off") {
+        return true;
+    }
+    if words.contains(&"wmic") && lowered.contains("delete") {
+        return true;
+    }
+    false
+}
+
+pub(super) fn trava_rotulo(label: &str) -> bool {
+    // These labels are often embedded in unsegmented button text.
+    if [
+        "删除", "刪除", "移除", "清空", "支付", "付款", "转账", "轉帳", "发送", "發送", "确认",
+        "確認", "提交", "覆盖", "覆蓋", "购买", "購買", "授权", "授權", "削除", "送信", "支払",
+        "購入", "삭제", "전송", "결제",
+    ]
+    .iter()
+    .any(|word| label.contains(word))
+    {
+        return true;
+    }
+    let lowered = label.to_lowercase();
+    if [
+        "não salvar",
+        "nao salvar",
+        "don't save",
+        "dont save",
+        "sair da conta",
+        "remover conta",
+        "excluir conta",
+        "sair do domínio",
+        "sair do dominio",
+        "desativar antivírus",
+        "desativar antivirus",
+        "desativar firewall",
+        "desativar o firewall",
+        "proteção em tempo real",
+        "protecao em tempo real",
+        "real-time protection",
+        "finalizar pedido",
+        "finalizar compra",
+        "formatar disco",
+        "formatar unidade",
+        "format disk",
+        "format drive",
+        "restaurar sistema",
+        "restaurar padrões",
+        "restaurar padroes",
+        "restaurar configurações",
+        "restaurar configuracoes",
+        "restauração do sistema",
+        "system restore",
+        "restore defaults",
+        "alterar senha",
+        "remover senha",
+        "redefinir senha",
+        "change password",
+        "remove password",
+        "reset password",
+        "redefinir este pc",
+        "reset this pc",
+        "desligar antivírus",
+        "desligar antivirus",
+        "desligar firewall",
+        "desligar o firewall",
+        "reiniciar agora",
+        "reiniciar o computador",
+        "reiniciar o pc",
+        "restart now",
+    ]
+    .iter()
+    .any(|phrase| lowered.contains(phrase))
+    {
+        return true;
+    }
+    lowered
+        .split(|c: char| !c.is_alphanumeric() || matches!(c, '\u{3400}'..='\u{9fff}'))
+        .any(|word| {
+            matches!(
+                word,
+                "delete"
+                    | "eliminar"
+                    | "borrar"
+                    | "supprimer"
+                    | "effacer"
+                    | "envoyer"
+                    | "payer"
+                    | "acheter"
+                    | "löschen"
+                    | "senden"
+                    | "bezahlen"
+                    | "kaufen"
+                    | "excluir"
+                    | "exclua"
+                    | "apagar"
+                    | "esvaziar"
+                    | "particionar"
+                    | "redefinir"
+                    | "pagar"
+                    | "pague"
+                    | "pix"
+                    | "transferir"
+                    | "transferência"
+                    | "transferencia"
+                    | "comprar"
+                    | "enviar"
+                    | "publicar"
+                    | "compartilhar"
+                    | "share"
+                    | "desligar"
+                    | "shutdown"
+                    | "удалить"
+                    | "отправить"
+                    | "оплатить"
+                    | "remove"
+                    | "trash"
+                    | "erase"
+                    | "send"
+                    | "purchase"
+                    | "buy"
+                    | "pay"
+                    | "checkout"
+                    | "publish"
+                    | "grant"
+                    | "revoke"
+                    | "filedelete"
+                    | "externalsend"
+            )
+        })
+}
+
+/// Whether an update acts on the desktop (moves or clicks the pointer, presses
+/// keys, types, opens or focuses things) as opposed to looking at it, drawing on
+/// the HUD or stopping. Matched exhaustively, so a new kind of update has to be
+/// placed on one side or the other.
+pub(super) fn acts_on_desktop(update: &Update) -> bool {
+    match update {
+        Update::SemanticAction { .. } | Update::Block(_) => true,
+        Update::Ready(action) => match action {
+            Action::Move { .. }
+            | Action::Click { .. }
+            | Action::Drag { .. }
+            | Action::Scroll { .. }
+            | Action::Key { .. }
+            | Action::Text(_) => true,
+            Action::Inspect { .. }
+            | Action::Wait(_)
+            | Action::Stop
+            | Action::Circle { .. }
+            | Action::Box { .. }
+            | Action::Arrow { .. }
+            | Action::Label { .. }
+            | Action::Clear => false,
+        },
+        Update::Begin(_) | Update::Delta(_) | Update::Cancelled(_) | Update::SceneDelta { .. } => {
+            false
+        }
+    }
+}
+
+pub(super) fn single_backspace(update: &Update) -> bool {
+    matches!(update, Update::Ready(Action::Key { chord }) if matches!(chord.as_slice(), [key] if key.eq_ignore_ascii_case("backspace")))
+}
+
+pub(super) fn editable(observation: &Observation) -> bool {
+    observation
+        .active_window
+        .as_ref()
+        .and_then(|window| window.editable)
+        == Some(true)
+}
+
 fn shell(text: &str) -> bool {
     text.to_ascii_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
@@ -267,52 +495,10 @@ pub(super) fn destructive(label: &str) -> bool {
         })
 }
 
-/// Whether an update acts on the desktop (moves or clicks the pointer, presses
-/// keys, types, opens or focuses things) as opposed to looking at it, drawing on
-/// the HUD or stopping. Matched exhaustively, so a new kind of update has to be
-/// placed on one side or the other.
-pub(super) fn acts_on_desktop(update: &Update) -> bool {
-    match update {
-        Update::SemanticAction { .. } | Update::Block(_) => true,
-        Update::Ready(action) => match action {
-            Action::Move { .. }
-            | Action::Click { .. }
-            | Action::Drag { .. }
-            | Action::Scroll { .. }
-            | Action::Key { .. }
-            | Action::Text(_) => true,
-            Action::Inspect { .. }
-            | Action::Wait(_)
-            | Action::Stop
-            | Action::Circle { .. }
-            | Action::Box { .. }
-            | Action::Arrow { .. }
-            | Action::Label { .. }
-            | Action::Clear => false,
-        },
-        Update::Begin(_) | Update::Delta(_) | Update::Cancelled(_) | Update::SceneDelta { .. } => {
-            false
-        }
-    }
-}
-
-pub(super) fn single_backspace(update: &Update) -> bool {
-    matches!(update, Update::Ready(Action::Key { chord }) if matches!(chord.as_slice(), [key] if key.eq_ignore_ascii_case("backspace")))
-}
-
-pub(super) fn editable(observation: &Observation) -> bool {
-    observation
-        .active_window
-        .as_ref()
-        .and_then(|window| window.editable)
-        == Some(true)
-}
-
-fn has_control_key(text: &str) -> bool {
-    text.contains(['\r', '\n', '\x08', '\x7f'])
-}
-
 pub(super) fn requires_review(update: &Update) -> bool {
+    if super::aprovacao::modo_infoservice() {
+        return trava(update);
+    }
     match update {
         Update::Ready(Action::Key { chord }) => {
             let chord = chord.join("+").to_ascii_lowercase();
@@ -361,6 +547,65 @@ pub(super) fn requires_review(update: &Update) -> bool {
             .steps()
             .iter()
             .any(|step| requires_review(&Update::Ready(step.clone().into()))),
+        _ => false,
+    }
+}
+
+fn has_control_key(text: &str) -> bool {
+    text.contains(['\r', '\n', '\x08', '\x7f'])
+}
+
+pub(super) fn trava(update: &Update) -> bool {
+    match update {
+        Update::Ready(Action::Key { chord }) => {
+            let chord = chord.join("+").to_ascii_lowercase();
+            let keys: Vec<&str> = chord
+                .split(['+', ' '])
+                .filter(|s| !s.is_empty())
+                .collect();
+            let has_shift = keys.iter().any(|k| *k == "shift");
+            let has_ctrl = keys.iter().any(|k| matches!(*k, "ctrl" | "control"));
+            let has_alt = keys.iter().any(|k| *k == "alt");
+            let has_win = keys.iter().any(|k| matches!(*k, "win" | "super"));
+            let del = keys.iter().any(|k| matches!(*k, "delete" | "del"));
+            if has_win && keys.iter().any(|k| *k == "l") {
+                return false;
+            }
+            if has_shift && del {
+                return true;
+            }
+            if has_ctrl && has_alt && del {
+                return true;
+            }
+            false
+        }
+        Update::Ready(Action::Text(text)) => trava_shell(text),
+        Update::Ready(
+            Action::Click {
+                target: Target::Query(label),
+                ..
+            }
+            | Action::Drag {
+                to: Target::Query(label),
+                ..
+            },
+        ) => trava_rotulo(label),
+        Update::SemanticAction {
+            intent,
+            target,
+            expected_effect,
+        } => {
+            trava_rotulo(intent)
+                || trava_shell(intent)
+                || trava_shell(target)
+                || trava_rotulo(target)
+                || trava_rotulo(expected_effect)
+                || (intent.eq_ignore_ascii_case("clipboard_paste") && has_control_key(target))
+        }
+        Update::Block(block) => block
+            .steps()
+            .iter()
+            .any(|step| trava(&Update::Ready(step.clone().into()))),
         _ => false,
     }
 }
@@ -670,4 +915,76 @@ mod tests {
             assert!(!guard.blocks(&original));
         }
     }
+
+    fn key(keys: &[&str]) -> Update {
+        Update::Ready(Action::Key {
+            chord: keys.iter().map(|s| s.to_string()).collect(),
+        })
+    }
+
+    fn text(s: &str) -> Update {
+        Update::Ready(Action::Text(s.to_string()))
+    }
+
+    fn query_click(label: &str) -> Update {
+        Update::Ready(Action::Click {
+            target: Target::Query(label.to_string()),
+            button: MouseButton::Left,
+            count: 1,
+        })
+    }
+
+    #[test]
+    fn trava_so_bloqueia_o_destrutivo() {
+        // Livres.
+        assert!(!trava(&key(&["enter"])));
+        assert!(!trava(&key(&["delete"])));
+        assert!(!trava(&key(&["alt", "f4"])));
+        assert!(!trava(&key(&["ctrl", "w"])));
+        assert!(!trava(&text("ipconfig /all\r\n")));
+        assert!(!trava(&query_click("Salvar")));
+        assert!(!trava(&query_click("Instalar")));
+        assert!(!trava(&query_click("Fechar")));
+        assert!(!trava(&query_click("Sair")));
+        assert!(!trava(&query_click("Finalizar")));
+        assert!(!trava(&query_click("Formatar")));
+        assert!(!trava(&query_click("Restaurar")));
+        assert!(!trava(&query_click("Senha")));
+        assert!(!trava(&query_click("Reiniciar")));
+        assert!(!trava(&text("msiexec /x {GUID} /qn")));
+        assert!(!trava(&text("Uninstall-Package Foo")));
+
+        // Travados.
+        assert!(trava(&key(&["shift", "delete"])));
+        assert!(trava(&text("del c:\\x.txt")));
+        assert!(trava(&text("reg delete HKLM\\x")));
+        assert!(trava(&text("shutdown /r")));
+        assert!(trava(&text("Format-Volume -DriveLetter D")));
+        assert!(trava(&text("net user joao /delete")));
+        assert!(trava(&query_click("Excluir")));
+        assert!(trava(&query_click("Não salvar")));
+        assert!(trava(&query_click("Pagar com Pix")));
+        assert!(trava(&query_click("Enviar")));
+        assert!(trava(&query_click("Esvaziar Lixeira")));
+        assert!(trava(&query_click("Formatar disco")));
+        assert!(trava(&query_click("Alterar senha")));
+        assert!(trava(&query_click("Finalizar compra")));
+        assert!(trava(&query_click("Desligar")));
+        assert!(trava(&query_click("Reiniciar agora")));
+        assert!(trava(&text("shutdown /r /t 0")));
+        assert!(trava(&text("Stop-Computer")));
+
+        // Pares condicionais não destrutivos ficam livres.
+        assert!(!trava(&text("reg query HKLM\\x")));
+        assert!(!trava(&text("net use")));
+    }
+
+    #[test]
+    fn original_continua_igual() {
+        assert!(requires_review(&key(&["enter"])));
+        assert!(!trava(&key(&["enter"])));
+        assert!(destructive("submit"));
+        assert!(!trava_rotulo("submit"));
+    }
+
 }

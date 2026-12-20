@@ -257,7 +257,7 @@ fn tools() -> Value {
                 "since_observation_id":{"type":"integer","minimum":0,"description":"Pass the latest observation ID from this connection to omit unchanged images."}
             }}},
         {"name":"desktop_act","description":"Submit one action or update with the observed envelope. Guide blocks desktop input. DryRun returns a plan. StepConfirm and destructive actions require local confirmation.","inputSchema":{
-            "type":"object","properties":{"envelope":envelope,"action":action,"update":update},"additionalProperties":false}},
+            "type":"object","properties":{"envelope":envelope,"action":action,"update":update,"approval":{"type":"string","description":"OK assinado do Ed para UMA ação travada (vale 10 min)."}},"additionalProperties":false}},
         {"name":"overlay_annotate","description":"Append shapes on the captured desktop, including in Guide. An empty list clears the canvas. Unavailable during review.","inputSchema":{
             "type":"object","properties":{"envelope":envelope,"base_revision":number,"shapes":{"type":"array","items":shape}},"required":["shapes"],"additionalProperties":false}},
         {"name":"session_status","description":"Read the current session state and revision counters.","inputSchema":empty},
@@ -272,6 +272,7 @@ struct Act {
     envelope: Option<Envelope>,
     action: Option<Action>,
     update: Option<Update>,
+    approval: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -394,6 +395,16 @@ async fn call(
     }
     match name {
         "session_status" | "session_stop" | "session_resume" => {
+            // #683 Infoservice: session_resume aceita {"approval": "<OK assinado do Ed>"} para soltar o freio do Esc.
+            if name == "session_resume" && crate::control::aprovacao::modo_infoservice() {
+                if let Some(ok) = args.get("approval").and_then(|v| v.as_str()) {
+                    crate::control::aprovacao::guardar_token_em(&crate::control::aprovacao::arquivo_token(), ok)
+                        .map_err(|e| error(-32603, &format!("não gravou o OK: {e}")))?;
+                    host.resume().await.map_err(host_error)?;
+                    let status = host.status().await.map_err(host_error)?;
+                    return Ok(tool_result(json!(status), false));
+                }
+            }
             if args != json!({}) {
                 return Err(error(-32602, "This tool takes no arguments"));
             }
@@ -458,6 +469,14 @@ async fn call(
             };
         }
         "desktop_act" => {
+            if let Some(approval) = args.get("approval") {
+                if let Err(e) = crate::control::aprovacao::guardar_token_em(
+                    &crate::control::aprovacao::arquivo_token(),
+                    approval.as_str().unwrap_or(""),
+                ) {
+                    return Ok(tool_result(json!({"status":"failed","reason":format!("OK não gravado: {e}")}), true));
+                }
+            }
             let act: Act = params(args)?;
             let update = match (act.action, act.update) {
                 (Some(action), None) => Update::Ready(action),
@@ -547,10 +566,15 @@ fn submission_result(outcome: SubmissionOutcome) -> Result<Value, Value> {
                     json!({"status":"nack","reason":reason,"current_generation":current_generation,"current_revision":current_revision}),
                     true,
                 )),
-                Rejection::Failed(reason) => Ok(tool_result(
-                    json!({"status":"failed","reason":reason}),
-                    true,
-                )),
+                Rejection::Failed(reason) => {
+                    let mut data = json!({"status":"failed","reason":reason});
+                    if reason.starts_with("TRAVADO")
+                        && let Some(h) = reason.split("action_hash=").nth(1)
+                    {
+                        data["action_hash"] = json!(h.trim());
+                    }
+                    Ok(tool_result(data, true))
+                }
                 Rejection::Invalid(message) => Err(error(-32602, message)),
             };
         }

@@ -97,6 +97,66 @@ impl SafetyAdmission {
         if self.repeated {
             return Ok(AdmissionDecision::RepeatBlocked);
         }
+        if crate::control::aprovacao::modo_infoservice() && mode != ExecutionMode::StepConfirm {
+            // #683: freio do usuário (Esc) gravado: nada roda até o OK do Ed.
+            if crate::control::aprovacao::freio_ligado() {
+                return Ok(AdmissionDecision::Block("FREIO do usuário (Esc): só retoma com o OK do Ed pelo WhatsApp (session_resume com approval)".to_string()));
+            }
+            // #683: tecla/texto só para a janela da última captura do cliente; auditoria local.
+            let texto_ou_tecla = match update {
+                Update::Ready(Action::Text(t)) => Some(("texto", if crate::control::uia::foco_e_senha() { "[campo de senha: oculto]".to_string() } else { let r: String = t.chars().take(40).collect(); format!("{r} ({} caracteres)", t.chars().count()) })),
+                Update::Ready(Action::Key { chord }) => Some(("tecla", chord.join("+"))),
+                _ => None,
+            };
+            if let Some((tipo, resumo)) = texto_ou_tecla {
+                let atual = work.desktop.janela_frente().ok().flatten();
+                let nome = atual.as_ref().map(|w| format!("{} | {}", w.title, w.app.as_deref().unwrap_or(""))).unwrap_or_else(|| "(nenhuma)".into());
+                let alvo = crate::control::aprovacao::janela_alvo();
+                if alvo.is_none() || atual.as_ref().map(|w| &w.id) != alvo.as_ref() {
+                    crate::control::aprovacao::auditar(&format!("{tipo} RECUSADA"), &nome, &resumo);
+                    return Ok(AdmissionDecision::Block(format!(
+                        "JANELA ERRADA: a janela em primeiro plano agora é \"{nome}\", não a da última captura. Faça desktop_observe de novo e confira a janela antes de digitar."
+                    )));
+                }
+                crate::control::aprovacao::auditar(tipo, &nome, &resumo);
+            }
+            let mut travado = gate::trava(update);
+            if !travado {
+                if let Update::Ready(Action::Click { target: Target::Point(_), .. } | Action::Drag { .. }) = update {
+                    let frame = work.before().await?;
+                    if let Ok(acao) = work.resolve(update, &frame, frame.bounds).await {
+                        let ponto = match &acao.step {
+                            crate::control::ResolvedStep::Click { target, .. } => Some(target.point),
+                            crate::control::ResolvedStep::Drag { to, .. } => Some(to.point),
+                            _ => None,
+                        };
+                        if let Some((x, y)) = ponto
+                            && let Some(nome) = crate::control::uia::nome_no_ponto(x, y)
+                        {
+                            travado = gate::trava_rotulo(&nome);
+                        }
+                    }
+                } else if let Update::Ready(Action::Key { chord }) = update {
+                    let tecla = chord.join("+").to_ascii_lowercase();
+                    if matches!(tecla.as_str(), "enter" | "return" | "space" | "kp_enter")
+                        && let Some(nome) = crate::control::uia::nome_focado()
+                    {
+                        travado = gate::trava_rotulo(&nome);
+                    }
+                }
+            }
+            if !travado {
+                return Ok(AdmissionDecision::Allow);
+            }
+            let hash = crate::control::aprovacao::hash_acao(&serde_json::to_value(update).unwrap_or_default());
+            let motivo = match crate::control::aprovacao::liberar_pelo_arquivo(&crate::control::aprovacao::arquivo_token(), &hash) {
+                Ok(()) => return Ok(AdmissionDecision::Allow),
+                Err(e) => e,
+            };
+            return Ok(AdmissionDecision::Block(format!(
+                "TRAVADO ({motivo}): ação destrutiva; só executa com o OK do Ed pelo WhatsApp (envie de novo com \"approval\") action_hash={hash}"
+            )));
+        }
         let floor = if mode == ExecutionMode::StepConfirm {
             true
         } else if gate::single_backspace(update) {
