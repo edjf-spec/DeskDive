@@ -432,15 +432,15 @@ impl Windows {
             unsafe {
                 let mut area: RECT = std::mem::zeroed();
                 SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area as *mut RECT as *mut _, 0);
-                let (larg, alt) = (260, 26);
+                let (larg, alt) = (300, 32);
                 let h = CreateWindowExW(
-                    WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                    WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                     w!("STATIC"), w!("TI Infoservice em atendimento"),
                     WS_POPUP | WS_BORDER | 0x0201 /* SS_CENTER | SS_CENTERIMAGE */,
-                    area.right - larg - 12, area.bottom - alt - 12, larg, alt,
+                    area.right - larg - 8, area.bottom - alt - 8, larg, alt,
                     null_mut(), null_mut(), GetModuleHandleW(null()), null());
                 if !h.is_null() {
-                    SetLayeredWindowAttributes(h, 0, 230, LWA_ALPHA);
+
                     exclude_from_capture(h);
                 }
                 h
