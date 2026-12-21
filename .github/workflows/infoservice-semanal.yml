@@ -1,0 +1,82 @@
+name: Infoservice semanal
+
+# Rotina semanal #675/#683: versão nova do DeskDive original -> trava Infoservice reaplicada numa branch NOVA
+# infoservice-gate-<tag> (nunca reescreve infoservice-gate) -> build pelo infoservice.yml (release ci-infoservice-gate-<tag>).
+# Resultado sempre na release ci-infoservice-semanal (semanal.txt). Promover para infoservice-gate é manual, depois do teste no ED-PC.
+on:
+  schedule:
+    - cron: '0 12 * * 6'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'tag do original (vazio = última release)'
+        required: false
+        default: ''
+      seco:
+        description: 'true = só confere, não cria branch'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+  actions: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  reaplicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: infoservice-gate
+          fetch-depth: 0
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_IN: ${{ github.event.inputs.tag }}
+          SECO: ${{ github.event.inputs.seco }}
+        run: |
+          R="$RUNNER_TEMP"
+          git config user.name "infoservice-semanal"
+          git config user.email "infoservice-semanal"
+          base=$(cat .infoservice/base-upstream)
+          nova="$TAG_IN"
+          [ -n "$nova" ] || nova=$(gh release view -R lymvista/DeskDive --json tagName -q .tagName)
+          { echo "data=$(date -u +%FT%TZ)"; echo "base=$base"; echo "original=$nova"; } > "$R/semanal.txt"
+          publicar() {
+            gh release delete ci-infoservice-semanal --yes --cleanup-tag || true
+            gh release create ci-infoservice-semanal --prerelease --target infoservice-gate --title ci-infoservice-semanal \
+              --notes "rotina semanal #675/#683" "$R/semanal.txt" $(ls "$R/trava.patch" "$R/conflito.txt" 2>/dev/null)
+          }
+          if [ -z "$nova" ] || [ "$nova" = "$base" ]; then
+            echo "situacao=sem_versao_nova" >> "$R/semanal.txt"; publicar; exit 0
+          fi
+          git remote add original https://github.com/lymvista/DeskDive.git
+          git fetch -q original "refs/tags/$nova:refs/tags/$nova"
+          git diff "$base" infoservice-gate -- . ':(exclude).infoservice' > "$R/trava.patch"
+          ramo="infoservice-gate-$nova"
+          echo "ramo=$ramo" >> "$R/semanal.txt"
+          git checkout -q -b "$ramo" "$nova"
+          if ! git apply --3way "$R/trava.patch" 2> "$R/conflito.txt"; then
+            git diff --name-only --diff-filter=U >> "$R/conflito.txt"
+            echo "situacao=conflito" >> "$R/semanal.txt"; publicar; exit 1
+          fi
+          mkdir -p .infoservice
+          echo "$nova" > .infoservice/base-upstream
+          git add -A
+          git commit -q -m "#683: trava Infoservice sobre $nova (rotina semanal; base anterior $base)"
+          echo "commit=$(git rev-parse HEAD)" >> "$R/semanal.txt"
+          if [ "$SECO" = "true" ]; then
+            echo "situacao=seco_ok" >> "$R/semanal.txt"; publicar; exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$ramo" > /dev/null; then
+            echo "situacao=ramo_ja_existe" >> "$R/semanal.txt"; publicar; exit 0
+          fi
+          git push -q origin "HEAD:refs/heads/$ramo"
+          gh workflow run infoservice.yml --ref "$ramo"
+          echo "situacao=build_disparado" >> "$R/semanal.txt"
+          publicar
