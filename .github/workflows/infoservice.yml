@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - infoservice-gate
+      - infoservice-gate-*
   workflow_dispatch:
 
 permissions:

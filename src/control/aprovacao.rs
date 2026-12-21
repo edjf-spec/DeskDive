@@ -166,8 +166,22 @@ pub fn verificar_e_liberar(codigo: &str, hash: &str) -> Result<(), String> {
         .as_secs();
 
     let mut g = USADOS.lock().unwrap();
-    let usados = g.get_or_insert_with(HashSet::new);
+    // #683: códigos já usados gravados em disco (sobrevive a reinício do daemon).
+    let arq_usados = arquivo_token().with_file_name("usados.txt");
+    let usados = g.get_or_insert_with(|| {
+        std::fs::read_to_string(&arq_usados)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
+    });
     verificar(codigo, hash, &pc, agora, &chave_pub_bytes, usados)?;
+    let mut lista: Vec<&str> = usados.iter().map(|s| s.as_str()).collect();
+    lista.sort();
+    if std::fs::write(&arq_usados, lista.join("\n")).is_err() {
+        return Err("não consegui gravar o uso do OK".to_string());
+    }
 
     liberar_proxima();
     Ok(())
