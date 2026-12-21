@@ -4,6 +4,9 @@ name: Infoservice semanal
 # infoservice-gate-<tag> (nunca reescreve infoservice-gate) -> build pelo infoservice.yml (release ci-infoservice-gate-<tag>).
 # Resultado sempre na release ci-infoservice-semanal (semanal.txt). Promover para infoservice-gate é manual, depois do teste no ED-PC.
 on:
+  push:
+    branches:
+      - infoservice-semanal-agora
   schedule:
     - cron: '0 12 * * 6'
   workflow_dispatch:
