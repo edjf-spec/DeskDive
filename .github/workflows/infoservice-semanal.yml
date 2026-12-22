@@ -63,6 +63,10 @@ jobs:
           git diff "$base" infoservice-gate -- . ':(exclude).infoservice' > "$R/trava.patch"
           ramo="infoservice-gate-$nova"
           echo "ramo=$ramo" >> "$R/semanal.txt"
+          # #694: ramo da versão já existe (reaplicado à mão/promovido) -> não reaplica nem falha
+          if git ls-remote --exit-code origin "refs/heads/$ramo" > /dev/null; then
+            echo "situacao=ramo_ja_existe" >> "$R/semanal.txt"; publicar; exit 0
+          fi
           git checkout -q -b "$ramo" "$nova"
           if ! git apply --3way "$R/trava.patch" 2> "$R/conflito.txt"; then
             git diff --name-only --diff-filter=U >> "$R/conflito.txt"
@@ -75,9 +79,6 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >> "$R/semanal.txt"
           if [ "$SECO" = "true" ]; then
             echo "situacao=seco_ok" >> "$R/semanal.txt"; publicar; exit 0
-          fi
-          if git ls-remote --exit-code origin "refs/heads/$ramo" > /dev/null; then
-            echo "situacao=ramo_ja_existe" >> "$R/semanal.txt"; publicar; exit 0
           fi
           git push -q origin "HEAD:refs/heads/$ramo"
           gh workflow run infoservice.yml --ref "$ramo"
