@@ -701,6 +701,90 @@ pub(super) fn trava(update: &Update) -> bool {
     }
 }
 
+/// #694: barreira de terminal. Texto/tecla nunca vão para console, PowerShell, cmd ou
+/// Terminal; na caixa Executar só o nome de um programa permitido (+ Enter/Esc/Backspace).
+/// Devolve o motivo da recusa; None = pode seguir para a trava.
+pub(super) fn barreira_terminal(classe: &str, titulo: &str, update: &Update) -> Option<String> {
+    let passos: Vec<Action> = match update {
+        Update::Ready(action) => vec![action.clone()],
+        Update::Block(block) => block.steps().iter().map(|s| s.clone().into()).collect(),
+        _ => return None,
+    };
+    let passos: Vec<&Action> = passos
+        .iter()
+        .filter(|a| matches!(a, Action::Text(_) | Action::Key { .. }))
+        .collect();
+    if passos.is_empty() {
+        return None;
+    }
+    let t = titulo.to_lowercase();
+    let terminal = matches!(
+        classe,
+        "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" | "PseudoConsoleWindow" | "VirtualConsoleClass" | "mintty"
+    ) || ["powershell", "prompt de comando", "command prompt", "cmd.exe", "pwsh", "windows terminal", "administrador: ", "administrator: "]
+        .iter()
+        .any(|p| t.contains(p));
+    if terminal {
+        let so_area_de_trabalho = passos.iter().all(|a| {
+            matches!(a, Action::Key { chord } if chord.len() == 2
+                && matches!(chord[0].to_ascii_lowercase().as_str(), "win" | "super")
+                && chord[1].eq_ignore_ascii_case("d"))
+        });
+        if so_area_de_trabalho {
+            return None;
+        }
+        return Some(format!(
+            "BARREIRA DE TERMINAL: a janela em primeiro plano é um terminal (\"{titulo}\" | {classe}); texto e teclas não vão para cmd/PowerShell/Terminal pelo DeskDive. Comando é pelo WinRM."
+        ));
+    }
+    let executar = classe == "#32770" && matches!(t.trim(), "executar" | "run");
+    if executar {
+        for a in passos {
+            let ok = match a {
+                Action::Text(texto) => programa_permitido(texto),
+                Action::Key { chord } => {
+                    let c: Vec<String> = chord.iter().map(|k| k.to_ascii_lowercase()).collect();
+                    matches!(
+                        c.iter().map(String::as_str).collect::<Vec<_>>().as_slice(),
+                        ["enter"] | ["return"] | ["escape"] | ["esc"] | ["backspace"] | ["ctrl", "a"] | ["control", "a"]
+                    )
+                }
+                _ => true,
+            };
+            if !ok {
+                return Some(
+                    "BARREIRA DO EXECUTAR: na caixa Executar só vai o nome de um programa permitido (notepad, calc, mspaint, explorer, control, ms-settings:) e Enter/Esc/Backspace/Ctrl+A.".to_string(),
+                );
+            }
+        }
+    }
+    None
+}
+
+/// Programa que pode ser aberto pela caixa Executar (sem argumentos, salvo notepad <arquivo .txt>).
+fn programa_permitido(texto: &str) -> bool {
+    let t = texto.trim_end_matches(['\r', '\n']).trim();
+    let baixo = t.to_lowercase();
+    if matches!(
+        baixo.as_str(),
+        "notepad" | "notepad.exe" | "calc" | "calc.exe" | "mspaint" | "mspaint.exe" | "explorer" | "explorer.exe" | "control" | "control.exe"
+    ) {
+        return true;
+    }
+    if let Some(resto) = baixo.strip_prefix("ms-settings:") {
+        return resto.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    }
+    if let Some(arq) = t.strip_prefix("notepad ").or_else(|| t.strip_prefix("notepad.exe ")) {
+        let b = arq.as_bytes();
+        return b.len() > 7
+            && b[0].is_ascii_alphabetic()
+            && arq.get(1..3) == Some(":\\")
+            && arq.to_lowercase().ends_with(".txt")
+            && !arq.contains(['&', '|', '<', '>', '^', '%', '"', '\'', ';', '\r', '\n', '`', '$', '(', ')']);
+    }
+    false
+}
+
 pub(super) fn summary(update: &Update) -> String {
     let detail = match update {
         Update::Block(block) => format!("Run {} steps", block.steps().len()),
@@ -1235,6 +1319,30 @@ mod tests {
         assert!(!trava(&key(&["enter"])));
         assert!(destructive("submit"));
         assert!(!trava_rotulo("submit"));
+    }
+
+
+    #[test]
+    fn barreira_terminal_694() {
+        let txt = |t: &str| Update::Ready(Action::Text(t.to_string()));
+        let key = |k: &[&str]| Update::Ready(Action::Key { chord: k.iter().map(|s| s.to_string()).collect() });
+        // terminal: nada passa, salvo Win+D
+        assert!(barreira_terminal("ConsoleWindowClass", "C:\\WINDOWS\\system32\\cmd.exe", &txt("dir")).is_some());
+        assert!(barreira_terminal("CASCADIA_HOSTING_WINDOW_CLASS", "Windows PowerShell", &key(&["enter"])).is_some());
+        assert!(barreira_terminal("Qualquer", "Administrador: Windows PowerShell", &txt("x")).is_some());
+        assert!(barreira_terminal("ConsoleWindowClass", "cmd", &key(&["win", "d"])).is_none());
+        // Executar: só programa permitido
+        assert!(barreira_terminal("#32770", "Executar", &txt("notepad")).is_none());
+        assert!(barreira_terminal("#32770", "Run", &txt("notepad C:\\Users\\u\\AppData\\Local\\Temp\\deskdive-teste.txt")).is_none());
+        assert!(barreira_terminal("#32770", "Executar", &key(&["enter"])).is_none());
+        assert!(barreira_terminal("#32770", "Executar", &txt("cmd")).is_some());
+        assert!(barreira_terminal("#32770", "Executar", &txt("powershell -enc AAA")).is_some());
+        assert!(barreira_terminal("#32770", "Executar", &txt("notepad & cmd")).is_some());
+        assert!(barreira_terminal("#32770", "Executar", &txt("notepad C:\\x\\%temp%.txt")).is_some());
+        assert!(barreira_terminal("#32770", "Executar", &key(&["ctrl", "v"])).is_some());
+        // janela comum: a barreira não se mete
+        assert!(barreira_terminal("RichEditD2DPT", "Sem título - Bloco de Notas", &txt("Teste - TI")).is_none());
+        assert!(barreira_terminal("ConsoleWindowClass", "cmd", &Update::Ready(Action::Wait(Duration::from_millis(5)))).is_none());
     }
 
 }

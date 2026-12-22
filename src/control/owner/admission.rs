@@ -103,6 +103,13 @@ impl SafetyAdmission {
             if crate::control::aprovacao::freio_ligado() {
                 return Ok(AdmissionDecision::Block("FREIO do usuário (Esc): só retoma com o OK do Ed pelo WhatsApp (session_resume com approval)".to_string()));
             }
+            // #694: barreira de terminal/Executar (antes da trava e da conferência de janela).
+            if let Some(w) = work.desktop.janela_frente().ok().flatten()
+                && let Some(motivo) = gate::barreira_terminal(w.app.as_deref().unwrap_or(""), &w.title, update)
+            {
+                crate::control::aprovacao::auditar("BARREIRA", &format!("{} | {}", w.title, w.app.as_deref().unwrap_or("")), &motivo);
+                return Ok(AdmissionDecision::Block(motivo));
+            }
             // #683: tecla/texto só para a janela da última captura do cliente; auditoria local.
             let texto_ou_tecla = match update {
                 Update::Ready(Action::Text(t)) => Some(("texto", if crate::control::uia::foco_e_senha() { "[campo de senha: oculto]".to_string() } else { let r: String = t.chars().take(40).collect(); format!("{r} ({} caracteres)", t.chars().count()) })),
