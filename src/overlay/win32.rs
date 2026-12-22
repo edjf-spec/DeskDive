@@ -450,6 +450,8 @@ pub(super) struct Windows {
     visible: bool,
     target: Option<HWND>,
     pixels: PhysicalPixels,
+    aviso: HWND,
+    aviso_ligado: bool,
 }
 
 impl Windows {
@@ -486,6 +488,24 @@ impl Windows {
             s.pill = pill.hwnd;
             s.panel = panel.hwnd;
         });
+        let aviso = if crate::control::aprovacao::modo_infoservice() {
+            unsafe {
+                let mut area: RECT = std::mem::zeroed();
+                SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut area as *mut RECT as *mut _, 0);
+                let (larg, alt) = (260, 26);
+                let h = CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                    w!("STATIC"), w!("TI Infoservice em atendimento"),
+                    WS_POPUP | WS_BORDER | 0x0201 /* SS_CENTER | SS_CENTERIMAGE */,
+                    area.right - larg - 12, area.bottom - alt - 12, larg, alt,
+                    null_mut(), null_mut(), GetModuleHandleW(null()), null());
+                if !h.is_null() {
+                    SetLayeredWindowAttributes(h, 0, 230, LWA_ALPHA);
+                    exclude_from_capture(h);
+                }
+                h
+            }
+        } else { null_mut() };
         Ok(Self {
             wake: Arc::new(Mutex::new(canvas.hwnd as isize)),
             canvas,
@@ -498,6 +518,8 @@ impl Windows {
             visible: false,
             target: None,
             pixels,
+            aviso,
+            aviso_ligado: false,
         })
     }
 
@@ -689,7 +711,7 @@ impl Surfaces for Windows {
         match u.panel {
             Some((image, bounds)) if u.panel_dirty || !self.panel_visible || panel_changed => {
                 self.panel.chrome(image, bounds, None, u.panel_input)?;
-                if self.visible && !self.panel_visible {
+                if self.visible && !self.panel_visible && !crate::control::aprovacao::modo_infoservice() {
                     unsafe { ShowWindow(self.panel.hwnd, SW_SHOWNOACTIVATE) };
                 }
                 self.panel_visible = true;
@@ -791,10 +813,11 @@ impl Surfaces for Windows {
         if self.passive.is_some() || self.exclusion != Exclusion::All {
             self.capture_guard = Some(reserve_clean_capture().map_err(backend)?);
         }
-        self.show_layers(SW_SHOWNOACTIVATE);
+        // #683: no modo Infoservice a camada do DeskDive fica oculta (só o aviso nosso aparece).
+        self.show_layers(if crate::control::aprovacao::modo_infoservice() { SW_HIDE } else { SW_SHOWNOACTIVATE });
         self.visible = true;
         flush()?;
-        if self.target.is_some() {
+        if self.target.is_some() && !crate::control::aprovacao::modo_infoservice() {
             self.focus_editor()?;
         }
         if declined {
@@ -831,6 +854,21 @@ impl Surfaces for Windows {
         Ok(())
     }
 
+    fn set_aviso(&mut self, ligado: bool) -> Result<(), OverlayError> {
+        if self.aviso.is_null() || self.aviso_ligado == ligado {
+            return Ok(());
+        }
+        unsafe {
+            if ligado {
+                SetWindowPos(self.aviso, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            } else {
+                ShowWindow(self.aviso, SW_HIDE);
+            }
+        }
+        self.aviso_ligado = ligado;
+        Ok(())
+    }
+
     fn poll(&mut self) -> Result<Vec<UiInput>, OverlayError> {
         let mut msg = MSG::default();
         unsafe {
@@ -857,6 +895,9 @@ impl Drop for Windows {
         let _ = self.set_visible(false);
         *VISIBILITY_HOOK.lock().unwrap() = None;
         super::hud_snapshot::clear();
+        if !self.aviso.is_null() {
+            unsafe { DestroyWindow(self.aviso); }
+        }
         *self.wake.lock().unwrap() = 0;
         let _ = self.set_editing(false);
         PENDING.with_borrow_mut(|s| *s = Pending::default());

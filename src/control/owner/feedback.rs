@@ -347,6 +347,10 @@ impl DesktopBackend for ActionFeedback {
         self.desktop.capture_backend()
     }
 
+    fn janela_frente(&self) -> Result<Option<crate::desktop::WindowInfo>, DesktopError> {
+        self.desktop.janela_frente()
+    }
+
     fn list_windows(
         &self,
     ) -> BoxFuture<'_, Result<Option<Vec<crate::desktop::FocusCandidate>>, DesktopError>> {

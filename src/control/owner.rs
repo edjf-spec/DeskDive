@@ -126,6 +126,8 @@ pub(super) struct Owner {
     shapes: Vec<OverlayShape>,
     last_escape: Option<InputEvent>,
     takeover_until: Option<Instant>,
+    freio: bool,
+    ultima_entrada: Option<std::time::Instant>,
     progress: gate::ProgressGuard,
     verify_budget: work::VerifyBudget,
     decider_calls_saved: u64,
@@ -239,6 +241,8 @@ impl Owner {
             models,
             shapes: Vec::new(),
             last_escape: None,
+            freio: false,
+            ultima_entrada: None,
             takeover_until: None,
             progress: gate::ProgressGuard::default(),
             verify_budget: work::VerifyBudget::default(),
@@ -449,6 +453,7 @@ impl Owner {
                         }
                         if work.client_frame {
                             self.client_observation = work.last;
+                            crate::control::aprovacao::definir_janela_alvo(self.client_observation.as_ref().and_then(|o| o.active_window.as_ref()).map(|w| w.id.clone()));
                             if self.dialogue.is_none() {
                                 self.status.observation_id = self.client_id();
                             }

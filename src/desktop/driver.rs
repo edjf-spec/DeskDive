@@ -668,6 +668,10 @@ impl<D: Driver> DesktopBackend for D {
         Driver::capture_backend(self)
     }
 
+    fn janela_frente(&self) -> Result<Option<WindowInfo>, DesktopError> {
+        Driver::active_window(self)
+    }
+
     fn list_windows(&self) -> BoxFuture<'_, Result<Option<Vec<FocusCandidate>>, DesktopError>> {
         Box::pin(Driver::list_windows(self))
     }

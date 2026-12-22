@@ -127,6 +127,10 @@ impl Owner {
         {
             return;
         }
+        // #683: última entrada real do usuário (o vigia do Infoservice usa para saber se o PC está em uso).
+        if event.source != InputSource::Synthetic {
+            self.ultima_entrada = Some(std::time::Instant::now());
+        }
         let physical = event.source == InputSource::Physical;
         if physical && self.input_use != InputUse::Actuating && self.pointing_input(&event).await {
             return;
@@ -146,6 +150,19 @@ impl Owner {
                 && self.takeover_until.is_some_and(|until| event.at <= until));
         let takeover = match event.kind {
             _ if event.is_interrupting_escape(self.config.interrupt_on_external_input) => {
+                // #683: Esc do usuário com ação nossa em andamento = freio; só o OK do Ed libera.
+                if crate::control::aprovacao::modo_infoservice()
+                    && running
+                    && event.source != InputSource::Synthetic
+                {
+                    self.freio = true;
+                    crate::control::aprovacao::freio_ligar();
+                    crate::control::aprovacao::auditar(
+                        "FREIO Esc",
+                        "",
+                        "ação em andamento interrompida pelo Esc; o texto pode ter saído pela metade",
+                    );
+                }
                 if self
                     .last_escape
                     .as_ref()

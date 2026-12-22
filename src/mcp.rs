@@ -261,7 +261,8 @@ fn tools() -> Value {
             "type":"object","properties":{
                 "envelope":envelope,"action":action,"update":update,
                 "post_action":{"type":"string","enum":["automatic","client_managed"],"default":"automatic","description":"For point moves, clicks and scrolls, client_managed skips optional verification. Local review and progress checks still apply."},
-                "return_observation":{"type":"boolean","default":false,"description":"Return a fresh JPEG after applying a point move, click or scroll. A missing image does not undo the action."}
+                "return_observation":{"type":"boolean","default":false,"description":"Return a fresh JPEG after applying a point move, click or scroll. A missing image does not undo the action."},
+                "approval":{"type":"string","description":"OK assinado do Ed para UMA ação travada (vale 10 min)."}
             },"additionalProperties":false}},
         {"name":"overlay_annotate","description":"Append shapes on the captured desktop, including in Guide. An empty list clears the canvas. Unavailable during review.","inputSchema":{
             "type":"object","properties":{"envelope":envelope,"base_revision":number,"shapes":{"type":"array","items":shape}},"required":["shapes"],"additionalProperties":false}},
@@ -281,6 +282,7 @@ struct Act {
     post_action: PostAction,
     #[serde(default)]
     return_observation: bool,
+    approval: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -403,6 +405,16 @@ async fn call(
     }
     match name {
         "session_status" | "session_stop" | "session_resume" => {
+            // #683 Infoservice: session_resume aceita {"approval": "<OK assinado do Ed>"} para soltar o freio do Esc.
+            if name == "session_resume" && crate::control::aprovacao::modo_infoservice() {
+                if let Some(ok) = args.get("approval").and_then(|v| v.as_str()) {
+                    crate::control::aprovacao::guardar_token_em(&crate::control::aprovacao::arquivo_token(), ok)
+                        .map_err(|e| error(-32603, &format!("não gravou o OK: {e}")))?;
+                    host.resume().await.map_err(host_error)?;
+                    let status = host.status().await.map_err(host_error)?;
+                    return Ok(tool_result(json!(status), false));
+                }
+            }
             if args != json!({}) {
                 return Err(error(-32602, "This tool takes no arguments"));
             }
@@ -486,6 +498,14 @@ async fn call(
             };
         }
         "desktop_act" => {
+            if let Some(approval) = args.get("approval") {
+                if let Err(e) = crate::control::aprovacao::guardar_token_em(
+                    &crate::control::aprovacao::arquivo_token(),
+                    approval.as_str().unwrap_or(""),
+                ) {
+                    return Ok(tool_result(json!({"status":"failed","reason":format!("OK não gravado: {e}")}), true));
+                }
+            }
             let act: Act = params(args)?;
             if act.return_observation && last.as_ref().is_some_and(|view| view.cropped) {
                 return Err(error(
@@ -612,10 +632,15 @@ async fn submission_result(
                     json!({"status":"nack","reason":reason,"current_generation":current_generation,"current_revision":current_revision}),
                     true,
                 )),
-                Rejection::Failed(reason) => Ok(tool_result(
-                    json!({"status":"failed","reason":reason}),
-                    true,
-                )),
+                Rejection::Failed(reason) => {
+                    let mut data = json!({"status":"failed","reason":reason});
+                    if reason.starts_with("TRAVADO")
+                        && let Some(h) = reason.split("action_hash=").nth(1)
+                    {
+                        data["action_hash"] = json!(h.trim());
+                    }
+                    Ok(tool_result(data, true))
+                }
                 Rejection::Invalid(message) => Err(error(-32602, message)),
             };
         }
