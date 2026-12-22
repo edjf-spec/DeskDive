@@ -349,7 +349,11 @@ impl Work {
                     );
                 };
                 let index = match candidates.len() {
-                    0 => return Err(ModelError::Protocol("Target not found".into()).into()),
+                    0 => {
+                        // #694: alvo não achado na tela = erro + auditoria.
+                        crate::control::aprovacao::auditar("ALVO NAO ACHADO", "", query);
+                        return Err(ModelError::Protocol("Target not found".into()).into());
+                    }
                     1 => 0,
                     _ => {
                         let input = RerankInput::grounded(query, frame, &candidates);
@@ -378,6 +382,7 @@ impl Work {
             Some(MotorEvent::Finished { status }) => match status {
                 MotorStatus::Completed => Ok(None),
                 MotorStatus::TargetNotFound => {
+                    crate::control::aprovacao::auditar("ALVO NAO ACHADO", "", "motor: TargetNotFound");
                     Err(ModelError::Protocol("Target not found".into()).into())
                 }
                 MotorStatus::Cancelled => Err(ModelError::Cancelled.into()),

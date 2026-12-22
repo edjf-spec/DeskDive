@@ -178,7 +178,14 @@ impl Work {
     }
 
     pub async fn capture(&mut self, request: CaptureRequest) -> Result<Observation, ControlError> {
-        let observation = self.capture_raw(request.clone(), None).await?;
+        let observation = match self.capture_raw(request.clone(), None).await {
+            Ok(o) => o,
+            Err(err) => {
+                // #694: tela não capturada = erro explícito + linha na auditoria (nunca "ok" sem tela).
+                crate::control::aprovacao::auditar("TELA NAO CAPTURADA", "", &err.to_string());
+                return Err(err);
+            }
+        };
         self.capture_request = request;
         self.last = Some(observation.clone());
         Ok(observation)
