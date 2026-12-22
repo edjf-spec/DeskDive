@@ -910,6 +910,7 @@ async fn only_unsupported_observe_since_falls_back_to_legacy_capture() {
                             monitors: vec![],
                             active_window: None,
                             pointer: None,
+                            focus: None,
                         })
                     }
                     _ => panic!(),

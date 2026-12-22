@@ -356,6 +356,7 @@ fn full_observation(reply: IpcResponse) -> Result<HostObservation, HostError> {
             monitors,
             active_window,
             pointer,
+            focus,
         } if !image.is_empty() => Ok(HostObservation {
             observation_id,
             bounds,
@@ -363,6 +364,7 @@ fn full_observation(reply: IpcResponse) -> Result<HostObservation, HostError> {
             monitors,
             active_window,
             pointer,
+            focus,
         }),
         _ => Err(HostError::Unavailable(
             "Unexpected IPC observation response".into(),

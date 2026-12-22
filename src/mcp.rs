@@ -671,6 +671,7 @@ async fn encode_observation(observation: HostObservation) -> Result<(Value, Stri
         "monitors": observation.monitors,
         "active_window": observation.active_window,
         "pointer": observation.pointer,
+        "focus": observation.focus,
         "width": width,
         "height": height,
         "observation_id": observation.observation_id,

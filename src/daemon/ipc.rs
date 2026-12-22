@@ -149,6 +149,8 @@ pub enum IpcResponse {
         active_window: Option<WindowInfo>,
         #[serde(default)]
         pointer: Option<PointerState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        focus: Option<crate::host::FocusInfo>,
     },
     ObservationUnchanged {
         observation_id: u64,

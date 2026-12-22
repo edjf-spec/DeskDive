@@ -218,6 +218,27 @@ pub struct HostObservation {
     pub active_window: Option<WindowInfo>,
     #[serde(default)]
     pub pointer: Option<PointerState>,
+    /// #694 (Infoservice): campo com foco e janela elevada, lidos na hora da captura.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<FocusInfo>,
+}
+
+/// #694 (Infoservice): o que está com foco, para conferir texto sem ler a imagem.
+/// `value` nunca vem de campo de senha; `elevated` = a janela da frente roda acima de nós
+/// (o Windows bloqueia nosso teclado/mouse nela: usar WinRM).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FocusInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// UIA control type id (50004 Edit, 50030 Document, 50033 Pane...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<i32>,
+    #[serde(default)]
+    pub password: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elevated: Option<bool>,
 }
 
 /// Client-held pre-JPEG differential viewport comparison token.

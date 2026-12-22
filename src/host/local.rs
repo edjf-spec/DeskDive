@@ -248,5 +248,6 @@ fn encode(
         monitors: obs.monitors,
         active_window: obs.active_window,
         pointer: obs.pointer,
+        focus: crate::control::uia::foco_info(),
     })
 }

@@ -131,6 +131,7 @@ impl From<HostObservation> for IpcResponse {
             monitors: obs.monitors,
             active_window: obs.active_window,
             pointer: obs.pointer,
+            focus: obs.focus,
         }
     }
 }
