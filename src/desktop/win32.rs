@@ -41,6 +41,21 @@ pub(crate) static VISIBILITY_HOOK: Mutex<Option<HideHook>> = Mutex::new(None);
 
 // Back-to-back VK_PACKET bursts drop or repeat characters in Win11 Notepad; 5 ms still fails, 10 ms holds, 15 ms adds margin.
 const TEXT_CHAR_GAP: std::time::Duration = std::time::Duration::from_millis(15);
+// #694: blocos de 8 caracteres com pausa (o Bloco de Notas novo perdia caracteres em rajada).
+const TEXT_CHUNK: usize = 8;
+const TEXT_CHUNK_PAUSE: std::time::Duration = std::time::Duration::from_millis(80);
+const TEXT_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn normaliza(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_string()
+}
+
+/// O campo depois da digitação contém o texto enviado (vazio antes: tem de ser igual).
+fn texto_confere(antes: &str, depois: Option<&str>, enviado: &str) -> bool {
+    let Some(depois) = depois else { return false };
+    let (antes, depois, enviado) = (normaliza(antes), normaliza(depois), normaliza(enviado));
+    if antes.is_empty() { depois == enviado } else { depois.contains(&enviado) }
+}
 
 #[derive(Clone)]
 pub struct Win32Desktop {
@@ -56,6 +71,11 @@ fn backend(error: io::Error) -> DesktopError {
 }
 
 impl Win32Desktop {
+    /// #694: tecla avulsa pela mesma trilha do key() (sem segurar o lock entre awaits).
+    fn tecla(&self, key: &str, pressed: bool) -> Result<(), DesktopError> {
+        self.keys.lock().unwrap().set(key, pressed)
+    }
+
     pub fn new() -> Result<Self, DesktopError> {
         let monitoring = input::Hooks::install().is_ok();
         let desktop = Self {
@@ -382,13 +402,62 @@ impl Driver for Win32Desktop {
     }
 
     async fn type_text(&self, text: &str) -> Result<(), DesktopError> {
+        // #694: digitação em blocos com pausa + conferência pela leitura do campo (UIA).
+        // Divergiu e o campo estava vazio antes -> Ctrl+A e redigita por tecla virtual
+        // (VkKeyScanEx); divergiu de novo -> erro. Campo sem leitura -> aviso no log.
+        let antes = crate::control::uia::valor_focado();
         for (index, ch) in text.chars().enumerate() {
             if index > 0 {
-                tokio::time::sleep(TEXT_CHAR_GAP).await;
+                tokio::time::sleep(if index % TEXT_CHUNK == 0 { TEXT_CHUNK_PAUSE } else { TEXT_CHAR_GAP }).await;
             }
             input::type_char(ch)?;
         }
-        Ok(())
+        let Some(antes) = antes else {
+            tracing::warn!("digitação NÃO conferida: campo com foco sem leitura (UIA)");
+            return Ok(());
+        };
+        tokio::time::sleep(TEXT_SETTLE).await;
+        if texto_confere(&antes, crate::control::uia::valor_focado().as_deref(), text) {
+            return Ok(());
+        }
+        if !normaliza(&antes).is_empty() || text.contains(['\n', '\r']) {
+            return Err(DesktopError::Backend(
+                "DIGITACAO DIVERGENTE: o campo não mostra o texto enviado (campo já tinha conteúdo ou texto com Enter: sem nova tentativa)".into(),
+            ));
+        }
+        tracing::warn!("digitação divergente; campo estava vazio: Ctrl+A e nova tentativa por tecla virtual");
+        self.tecla("ctrl", true)?;
+        let selecionou = self.tecla("a", true).and_then(|_| self.tecla("a", false));
+        self.tecla("ctrl", false)?;
+        selecionou?;
+        for ch in text.chars() {
+            let nome = match ch {
+                '\n' => "enter".to_string(),
+                '\r' => continue,
+                '\t' => "tab".to_string(),
+                ' ' => "space".to_string(),
+                c => c.to_string(),
+            };
+            // Letra sozinha vira VK sem Shift no named_key(): maiúscula ASCII leva Shift explícito.
+            let shift = ch.is_ascii_uppercase();
+            if shift {
+                self.tecla("shift", true)?;
+            }
+            let r = self.tecla(&nome, true).and_then(|_| self.tecla(&nome, false));
+            if shift {
+                self.tecla("shift", false)?;
+            }
+            r?;
+            tokio::time::sleep(TEXT_CHAR_GAP).await;
+        }
+        tokio::time::sleep(TEXT_SETTLE).await;
+        if texto_confere(&antes, crate::control::uia::valor_focado().as_deref(), text) {
+            tracing::warn!("digitação conferida na 2ª tentativa (tecla virtual)");
+            return Ok(());
+        }
+        Err(DesktopError::Backend(
+            "DIGITACAO DIVERGENTE: o campo não mostra o texto enviado nem após a 2ª tentativa (tecla virtual)".into(),
+        ))
     }
 
     fn input_events(&self) -> BoxStream<'static, Result<InputEvent, DesktopError>> {
