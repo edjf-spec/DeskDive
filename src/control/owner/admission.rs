@@ -150,10 +150,22 @@ impl SafetyAdmission {
                 return Ok(AdmissionDecision::Allow);
             }
             let hash = crate::control::aprovacao::hash_acao(&serde_json::to_value(update).unwrap_or_default());
+            // #683: a auditoria diz se a ação travada passou com OK ou foi barrada.
+            let janela = work
+                .desktop
+                .janela_frente()
+                .ok()
+                .flatten()
+                .map(|w| format!("{} | {}", w.title, w.app.as_deref().unwrap_or("")))
+                .unwrap_or_else(|| "(nenhuma)".into());
             let motivo = match crate::control::aprovacao::liberar_pelo_arquivo(&crate::control::aprovacao::arquivo_token(), &hash) {
-                Ok(()) => return Ok(AdmissionDecision::Allow),
+                Ok(()) => {
+                    crate::control::aprovacao::auditar("LIBERADA (OK do Ed)", &janela, &format!("action_hash={hash}"));
+                    return Ok(AdmissionDecision::Allow);
+                }
                 Err(e) => e,
             };
+            crate::control::aprovacao::auditar("TRAVADA (sem OK)", &janela, &format!("{motivo} action_hash={hash}"));
             return Ok(AdmissionDecision::Block(format!(
                 "TRAVADO ({motivo}): ação destrutiva; só executa com o OK do Ed pelo WhatsApp (envie de novo com \"approval\") action_hash={hash}"
             )));
