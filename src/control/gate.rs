@@ -366,47 +366,6 @@ pub(super) fn trava_rotulo(label: &str) -> bool {
         })
 }
 
-/// Whether an update acts on the desktop (moves or clicks the pointer, presses
-/// keys, types, opens or focuses things) as opposed to looking at it, drawing on
-/// the HUD or stopping. Matched exhaustively, so a new kind of update has to be
-/// placed on one side or the other.
-pub(super) fn acts_on_desktop(update: &Update) -> bool {
-    match update {
-        Update::SemanticAction { .. } | Update::Block(_) => true,
-        Update::Ready(action) => match action {
-            Action::Move { .. }
-            | Action::Click { .. }
-            | Action::Drag { .. }
-            | Action::Scroll { .. }
-            | Action::Key { .. }
-            | Action::Text(_) => true,
-            Action::Inspect { .. }
-            | Action::Wait(_)
-            | Action::Stop
-            | Action::Circle { .. }
-            | Action::Box { .. }
-            | Action::Arrow { .. }
-            | Action::Label { .. }
-            | Action::Clear => false,
-        },
-        Update::Begin(_) | Update::Delta(_) | Update::Cancelled(_) | Update::SceneDelta { .. } => {
-            false
-        }
-    }
-}
-
-pub(super) fn single_backspace(update: &Update) -> bool {
-    matches!(update, Update::Ready(Action::Key { chord }) if matches!(chord.as_slice(), [key] if key.eq_ignore_ascii_case("backspace")))
-}
-
-pub(super) fn editable(observation: &Observation) -> bool {
-    observation
-        .active_window
-        .as_ref()
-        .and_then(|window| window.editable)
-        == Some(true)
-}
-
 fn shell(text: &str) -> bool {
     text.to_ascii_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
@@ -640,10 +599,6 @@ pub(super) fn requires_review(update: &Update) -> bool {
             .any(|step| requires_review(&Update::Ready(step.clone().into()))),
         _ => false,
     }
-}
-
-fn has_control_key(text: &str) -> bool {
-    text.contains(['\r', '\n', '\x08', '\x7f'])
 }
 
 pub(super) fn trava(update: &Update) -> bool {
