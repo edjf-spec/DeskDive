@@ -1,4 +1,14 @@
 fn main() {
+    // INFOSERVICE (#694): na build da Infoservice o exe pede uiAccess=true (enxerga janelas elevadas sem desligar o UAC).
+    // O Windows só abre esse exe assinado por raiz confiável e dentro de Program Files; a build comum não muda.
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_INFOSERVICE");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+        && std::env::var_os("CARGO_FEATURE_INFOSERVICE").is_some()
+    {
+        println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:level='asInvoker' uiAccess='true'");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         let file = "src/desktop/macos/screenshot.m";
         println!("cargo:rerun-if-changed={file}");
