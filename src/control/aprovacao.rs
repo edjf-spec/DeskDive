@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_hash_acao() {
-        assert!(!modo_infoservice());
+        assert_eq!(modo_infoservice(), cfg!(feature = "infoservice"));
         let valor = json!({"b":1,"a":2});
         let hash = hash_acao(&valor);
         assert_eq!(hash.len(), 64);

@@ -1268,6 +1268,8 @@ mod tests {
         assert!(!trava(&text("net use")));
     }
 
+    // No modo infoservice o requires_review vira a trava (gate.rs: requires_review); este teste vale só para o original.
+    #[cfg(not(feature = "infoservice"))]
     #[test]
     fn original_continua_igual() {
         assert!(requires_review(&key(&["enter"])));
@@ -1276,6 +1278,16 @@ mod tests {
         assert!(!trava_rotulo("submit"));
     }
 
+
+    #[cfg(feature = "infoservice")]
+    #[test]
+    fn infoservice_revisao_e_a_trava() {
+        assert!(!requires_review(&key(&["enter"])));
+        assert_eq!(requires_review(&key(&["enter"])), trava(&key(&["enter"])));
+        assert!(requires_review(&text("Stop-Computer")));
+        assert!(destructive("submit"));
+        assert!(!trava_rotulo("submit"));
+    }
 
     #[test]
     fn barreira_terminal_694() {
